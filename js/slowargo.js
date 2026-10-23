@@ -1075,6 +1075,109 @@ app.registerExtension({
 
                 return result;
             };
+        } else if (nodeType?.comfyClass == "FolderCleaner") {
+            const origOnNodeCreated = nodeType.prototype.onNodeCreated;
+            nodeType.prototype.onNodeCreated = function () {
+                const result = origOnNodeCreated?.apply(this, arguments);
+                const node = this;
+                let busy = false;
+
+                const getWidgetValue = function(name) {
+                    return node.widgets?.find((w) => w.name === name)?.value;
+                };
+
+                const postJson = async function(path, body) {
+                    const response = await api.fetchApi(path, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(body)
+                    });
+                    const data = await response.json();
+                    if (!response.ok || !data.success) {
+                        throw new Error(data.error || response.statusText);
+                    }
+                    return data;
+                };
+
+                const withBusy = function(fn) {
+                    return async function() {
+                        if (busy) {
+                            return;
+                        }
+                        busy = true;
+                        try {
+                            await fn();
+                        } catch (error) {
+                            console.error("[slowargo.js] FolderCleaner failed", error);
+                            getToastStore()?.add({
+                                severity: "error", summary: "Folder Cleaner failed",
+                                detail: error.message, life: 8000,
+                            });
+                        } finally {
+                            busy = false;
+                        }
+                    };
+                };
+
+                const previewFn = withBusy(async () => {
+                    const rules = getWidgetValue("rules");
+                    const plan = await postJson("/slowargo_api/folder_clean_preview", { rules });
+                    getToastStore()?.add({
+                        severity: "info", summary: `Folder Cleaner: ${plan.count} file(s) to clean`,
+                        detail: plan.report, life: 10000,
+                    });
+                });
+
+                // Clean always previews first: the run only touches files the user confirmed in this preview
+                const cleanFn = withBusy(async () => {
+                    const rules = getWidgetValue("rules");
+                    const action = getWidgetValue("action");
+                    const plan = await postJson("/slowargo_api/folder_clean_preview", { rules });
+                    if (!plan.count) {
+                        getToastStore()?.add({
+                            severity: "info", summary: "Folder Cleaner", detail: "Nothing to clean.", life: 3000,
+                        });
+                        return;
+                    }
+                    const verb = action === "delete" ? "Delete" : "Move to _trash";
+                    if (!window.confirm(`${verb} ${plan.count} file(s)?\n\n${plan.report}`)) {
+                        return;
+                    }
+                    const permanent = `Permanently delete ${plan.count} file(s)? This cannot be undone.`;
+                    if (action === "delete" && !window.confirm(permanent)) {
+                        return;
+                    }
+                    const res = await postJson("/slowargo_api/folder_clean_run", {
+                        rules, action, trash_keep_days: getWidgetValue("trash_keep_days"), token: plan.token,
+                    });
+                    getToastStore()?.add({
+                        severity: "success", summary: "Folder Cleaner", detail: res.message, life: 5000,
+                    });
+                    if (res.cleaned) {
+                        await app.refreshComboInNodes(); // same as pressing R: image lists drop the removed files
+                    }
+                });
+
+                this.addWidget("button", "Preview Clean", null, previewFn);
+                this.addWidget("button", "Clean Now", null, cleanFn);
+
+                const origOnExecuted = this.onExecuted;
+                this.onExecuted = function(output) {
+                    origOnExecuted?.apply(this, arguments);
+                    const info = output?.folder_clean?.[0];
+                    if (info?.cleaned) {
+                        getToastStore()?.add({
+                            severity: "success", summary: "Folder Cleaner",
+                            detail: info.report.split("\n")[0], life: 4000,
+                        });
+                        app.refreshComboInNodes().catch((error) => {
+                            console.error("[slowargo.js] FolderCleaner refresh failed", error);
+                        });
+                    }
+                };
+
+                return result;
+            };
         } else if (nodeType?.comfyClass == "ServerFileTransfer") {
             const origOnNodeCreated = nodeType.prototype.onNodeCreated;
             nodeType.prototype.onNodeCreated = function () {

@@ -179,3 +179,8 @@
     opacity: 0.9;
 }
 
+
+/* FolderCleaner 的预览报告是多行文本；PrimeVue toast 默认会把换行挤成一段 */
+.p-toast-detail {
+    white-space: pre-line;
+}

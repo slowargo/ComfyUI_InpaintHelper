@@ -21,6 +21,8 @@ ComfyUI_InpaintHelper is a ComfyUI extension that provides utility nodes for enh
 - **`nodes_save.py`**: Image saving, server-side file transfer, and the transfer route
 - **`nodes_strings.py`**: String memory and its history routes
 - **`nodes_util.py`**: Float switch/selector, triggers, history clearing, SSIM comparison
+- **`nodes_folder_clean.py`**: `FolderCleaner` — rule-based cleanup of input/output (`pattern [keep][root]`,
+  keep newest N, clipspace saves grouped by timestamp) plus its preview/run routes
 - **`nodes_preset.py`**: Declaration of the Widget Preset node; all of its logic lives in `js/widgetPreset.js`
 - **`js/slowargo.js`**: Main frontend extension for node UI enhancements, keyboard shortcuts, and general ComfyUI integration
 - **`js/widgetPreset.js`**: Widget Preset frontend (regex-selected widget snapshots, apply, highlight). Imported by
@@ -169,6 +171,8 @@ The extension uses a sophisticated file watching system in `get_recent_image_fil
 - `/slowargo_api/get_string_history`: Get remembered strings history
 - `/slowargo_api/toggle_string_history_pin`: Toggle pin status for strings
 - `/slowargo_api/delete_string_history`: Delete string from history
+- `/slowargo_api/folder_clean_preview`: FolderCleaner dry run; returns a token for the confirmed file list
+- `/slowargo_api/folder_clean_run`: FolderCleaner clean, limited to files in the preview token
 
 ## Metadata Handling
 
