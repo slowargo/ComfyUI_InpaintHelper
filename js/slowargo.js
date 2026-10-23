@@ -1128,15 +1128,30 @@ app.registerExtension({
                     });
                 });
 
+                // Results go on the button label instead of a toast; the full message stays in its tooltip
+                let flashTimer = null;
+                const flashCleanButton = function(label, message) {
+                    const button = node.widgets?.find((w) => w.name === "Clean Now");
+                    if (!button) {
+                        return;
+                    }
+                    button.label = label;
+                    button.tooltip = message;
+                    app.graph.setDirtyCanvas(true, true);
+                    clearTimeout(flashTimer);
+                    flashTimer = setTimeout(() => {
+                        button.label = undefined;
+                        app.graph.setDirtyCanvas(true, true);
+                    }, 4000);
+                };
+
                 // Clean always previews first: the run only touches files the user confirmed in this preview
                 const cleanFn = withBusy(async () => {
                     const rules = getWidgetValue("rules");
                     const action = getWidgetValue("action");
                     const plan = await postJson("/slowargo_api/folder_clean_preview", { rules });
                     if (!plan.count) {
-                        getToastStore()?.add({
-                            severity: "info", summary: "Folder Cleaner", detail: "Nothing to clean.", life: 3000,
-                        });
+                        flashCleanButton("Nothing to clean");
                         return;
                     }
                     const verb = action === "delete" ? "Delete" : "Move to _trash";
@@ -1150,11 +1165,10 @@ app.registerExtension({
                     const res = await postJson("/slowargo_api/folder_clean_run", {
                         rules, action, trash_keep_days: getWidgetValue("trash_keep_days"), token: plan.token,
                     });
-                    getToastStore()?.add({
-                        severity: "success", summary: "Folder Cleaner", detail: res.message, life: 5000,
-                    });
+                    flashCleanButton(`Cleaned ${res.cleaned}`, res.message);
                     if (res.cleaned) {
-                        await app.refreshComboInNodes(); // same as pressing R: image lists drop the removed files
+                        // Same reload as pressing R, minus its own two toasts on top of ours
+                        await app.reloadNodeDefs();
                     }
                 });
 
@@ -1166,11 +1180,8 @@ app.registerExtension({
                     origOnExecuted?.apply(this, arguments);
                     const info = output?.folder_clean?.[0];
                     if (info?.cleaned) {
-                        getToastStore()?.add({
-                            severity: "success", summary: "Folder Cleaner",
-                            detail: info.report.split("\n")[0], life: 4000,
-                        });
-                        app.refreshComboInNodes().catch((error) => {
+                        flashCleanButton(`Cleaned ${info.cleaned}`, info.report.split("\n")[0]);
+                        app.reloadNodeDefs().catch((error) => {
                             console.error("[slowargo.js] FolderCleaner refresh failed", error);
                         });
                     }
