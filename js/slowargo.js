@@ -1175,15 +1175,14 @@ app.registerExtension({
                 this.addWidget("button", "Preview Clean", null, previewFn);
                 this.addWidget("button", "Clean Now", null, cleanFn);
 
+                // No reloadNodeDefs here: auto clean runs at the start of every prompt, and /object_info costs the
+                // server ~0.6s of CPU that lands on the sampler. Stale combo entries go away with R or Clean Now.
                 const origOnExecuted = this.onExecuted;
                 this.onExecuted = function(output) {
                     origOnExecuted?.apply(this, arguments);
                     const info = output?.folder_clean?.[0];
                     if (info?.cleaned) {
                         flashCleanButton(`Cleaned ${info.cleaned}`, info.report.split("\n")[0]);
-                        app.reloadNodeDefs().catch((error) => {
-                            console.error("[slowargo.js] FolderCleaner refresh failed", error);
-                        });
                     }
                 };
 
