@@ -7,6 +7,7 @@
 import logging
 import json
 import os
+import tempfile
 from aiohttp import web
 import folder_paths
 from server import PromptServer
@@ -93,13 +94,28 @@ class RememberStrings:
                 final_entries.append(item)
                 kept_unpinned += 1
 
-        # 保存文件
         try:
-            os.makedirs(os.path.dirname(file_path), exist_ok=True)
-            with open(file_path, 'w', encoding='utf-8') as f:
-                json.dump(final_entries, f, ensure_ascii=False, indent=2)
-        except IOError as e:
+            RememberStrings.save_stored_strings(file_path, final_entries)
+        except OSError as e:
             logger.error(f"[RememberStrings] Save error: {e}")
+
+    @staticmethod
+    def save_stored_strings(file_path, entries):
+        # 先写同目录临时文件并 fsync，再 os.replace 原子替换：死机/断电时文件要么是旧内容要么是新内容，
+        # 不会出现直接 open('w') 截断后没写完留下的空文件或半截 JSON。临时文件名唯一，
+        # 因为 on_prompt 钩子和节点执行在不同线程，可能同时写同一个文件。
+        dir_name = os.path.dirname(file_path)
+        os.makedirs(dir_name, exist_ok=True)
+        fd, tmp_path = tempfile.mkstemp(prefix=os.path.basename(file_path) + ".", suffix=".tmp", dir=dir_name)
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                json.dump(entries, f, ensure_ascii=False, indent=2)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp_path, file_path)
+        except BaseException:
+            os.unlink(tmp_path)
+            raise
 
     @staticmethod
     def read_stored_strings(store_file):
@@ -186,8 +202,7 @@ async def toggle_string_history_pin_api(request):
     # 不重排：Pin 只翻转一个布尔值，文件顺序保持「最近使用」不变，置顶由前端视图变换负责。
     # 这样 pin / unpin 是完全可逆的，不会像重排那样丢掉条目的新旧信息。
 
-    with open(file_path, 'w', encoding='utf-8') as f:
-        json.dump(stored_entries, f, ensure_ascii=False, indent=2)
+    RememberStrings.save_stored_strings(file_path, stored_entries)
 
     return web.json_response({"entries": stored_entries})
 
@@ -208,9 +223,8 @@ async def delete_entry_api(request):
     # 只有在确实删除了内容时才写入文件
     if len(stored_entries) < initial_count:
         try:
-            with open(file_path, 'w', encoding='utf-8') as f:
-                json.dump(stored_entries, f, ensure_ascii=False, indent=2)
-        except IOError as e:
+            RememberStrings.save_stored_strings(file_path, stored_entries)
+        except OSError as e:
             logger.error(f"[RememberStrings] Delete save error: {e}")
 
     return web.json_response({"entries": stored_entries})
