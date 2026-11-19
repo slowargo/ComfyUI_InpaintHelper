@@ -361,12 +361,7 @@ async function performMaskSave() {
         colorMemory.save(colorInput.value);
     }
 
-    // Wait for GPU readback
-    const canvases = document.querySelectorAll("#maskEditorCanvasContainer canvas");
-    for (let i = 0; i < 50; i++) {
-        if (![...canvases].some((c) => c.style.opacity === "0")) break;
-        await sleep(100);
-    }
+    await waitForStrokeCommit(5000);
 
     // Wait for save button to be enabled and click it
     for (let i = 0; i < 20; i++) {
@@ -788,10 +783,15 @@ function runKeybinding(e, allCommands) {
 }
 
 // With the GPU brush, drawEnd reads the stroke back into maskCanvas/rgbCanvas asynchronously (mapAsync) and
-// hides the layer being drawn (opacity '0') until that readback and the history save are done.
+// hides the active layer (opacity '0') until that readback and the history save are done.
+// The layer panel also sets '0' for a hidden layer or mask opacity 0, so only the active layer counts and
+// mask opacity 0 is excluded; a hidden active layer still costs one timeout.
 function isStrokeCommitting() {
     const store = getMaskEditorStore();
-    return store?.maskCanvas?.style.opacity === '0' || store?.rgbCanvas?.style.opacity === '0';
+    if (!store) return false;
+    const rgb = store.activeLayer === 'rgb';
+    const canvas = rgb ? store.rgbCanvas : store.maskCanvas;
+    return canvas?.style.opacity === '0' && (rgb || store.maskOpacity > 0);
 }
 
 async function waitForStrokeCommit(timeoutMs = 1000) {
@@ -928,7 +928,7 @@ async function onMaskEditorKeydown(e) {
             e.preventDefault();
             e.stopImmediatePropagation();
             await waitForStrokeCommit();
-            if (editorState.cycleInProgress) return;
+            if (editorState.cycleInProgress || editorState.isBlurred || !ComfyApp.maskeditor_is_opended()) return;
         }
 
         if (!isMaskNonEmpty()) {
