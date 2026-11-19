@@ -8,12 +8,19 @@ import logging
 import json
 import os
 import tempfile
+import threading
+import contextlib
 from aiohttp import web
 import folder_paths
 from server import PromptServer
 import re
 
 logger = logging.getLogger(__name__)
+
+# 历史文件的读改写都在这把锁里：on_prompt 钩子和三条路由跑在服务器线程，节点执行在 executor 线程，
+# 不加锁时一边的写入会冲掉另一边刚做的修改（比如执行中点的 Pin），Windows 上读和 os.replace
+# 撞在一起还会互相报共享冲突。
+_history_lock = threading.Lock()
 
 
 class RememberStrings:
@@ -57,8 +64,21 @@ class RememberStrings:
     @staticmethod
     def remember(string, store_file, max_entries):
         # 读入已记忆列表，已记忆则移到顶部，否则添加到顶部，记录条数不超过 max_entries，之后保存回文件。
-        file_path, stored_entries = RememberStrings.read_stored_strings(store_file)
+        with _history_lock:
+            try:
+                file_path, stored_entries = RememberStrings.read_stored_strings(store_file)
+            except (OSError, ValueError) as e:
+                # 读不出来时不写：当成空列表保存会把整份历史覆盖掉，留着原文件还能手工修复。
+                logger.error(f"[RememberStrings] Read error, history not updated ({store_file}): {e}")
+                return
+            final_entries = RememberStrings.push_entry(stored_entries, string, max_entries)
+            try:
+                RememberStrings.save_stored_strings(file_path, final_entries)
+            except OSError as e:
+                logger.error(f"[RememberStrings] Save error: {e}")
 
+    @staticmethod
+    def push_entry(stored_entries, string, max_entries):
         # 1. 查找当前字符串是否已存在
         existing_entry = next((item for item in stored_entries if item["content"] == string), None)
 
@@ -93,11 +113,7 @@ class RememberStrings:
             elif kept_unpinned < allowed_unpinned_count:
                 final_entries.append(item)
                 kept_unpinned += 1
-
-        try:
-            RememberStrings.save_stored_strings(file_path, final_entries)
-        except OSError as e:
-            logger.error(f"[RememberStrings] Save error: {e}")
+        return final_entries
 
     @staticmethod
     def save_stored_strings(file_path, entries):
@@ -114,7 +130,8 @@ class RememberStrings:
                 os.fsync(f.fileno())
             os.replace(tmp_path, file_path)
         except BaseException:
-            os.unlink(tmp_path)
+            with contextlib.suppress(OSError):
+                os.unlink(tmp_path)
             raise
 
     @staticmethod
@@ -137,20 +154,18 @@ class RememberStrings:
             # 如果没有格式，默认放 output
             file_path = os.path.join(folder_paths.get_output_directory(), store_file)
 
-        # 读取已存在的列表，如果文件不存在则创建空列表
+        # 文件不存在返回空列表；存在但读不出或格式不对则抛 OSError/ValueError，由调用方决定不写回
         stored_entries = []
         if os.path.exists(file_path):
-            try:
-                with open(file_path, 'r', encoding='utf-8') as f:
-                    data = json.load(f)
-                    if isinstance(data, list):
-                        # 兼容老格式：如果读取到的是纯字符串，自动转为对象
-                        stored_entries = [
-                            item if isinstance(item, dict) else {"content": item, "pinned": False}
-                            for item in data
-                        ]
-            except Exception as e:
-                logger.warning(f"[RememberStrings] Read error: {e}")
+            with open(file_path, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+            if not isinstance(data, list):
+                raise ValueError(f"{file_path} is not a JSON list")
+            # 兼容老格式：如果读取到的是纯字符串，自动转为对象
+            stored_entries = [
+                item if isinstance(item, dict) else {"content": item, "pinned": False}
+                for item in data
+            ]
 
         # logger.info(f"[RememberStrings] file_path:{file_path}")
         return file_path, stored_entries
@@ -181,7 +196,12 @@ PromptServer.instance.add_on_prompt_handler(remember_strings_on_prompt)
 @PromptServer.instance.routes.get("/slowargo_api/get_string_history")
 async def get_string_history_api(request):
     store_file = request.query.get("store_file", "")
-    _, stored_entries = RememberStrings.read_stored_strings(store_file)
+    try:
+        with _history_lock:
+            _, stored_entries = RememberStrings.read_stored_strings(store_file)
+    except (OSError, ValueError) as e:
+        logger.error(f"[RememberStrings] Read error ({store_file}): {e}")
+        return web.json_response({"error": str(e)}, status=500)
     return web.json_response({"entries": stored_entries})
 
 
@@ -192,17 +212,21 @@ async def toggle_string_history_pin_api(request):
     content = json_data.get("content")
     store_file = json_data.get("store_file")
 
-    file_path, stored_entries = RememberStrings.read_stored_strings(store_file)
+    try:
+        with _history_lock:
+            file_path, stored_entries = RememberStrings.read_stored_strings(store_file)
 
-    for entry in stored_entries:
-        if entry["content"] == content:
-            entry["pinned"] = not entry.get("pinned", False)
-            break
+            for entry in stored_entries:
+                if entry["content"] == content:
+                    entry["pinned"] = not entry.get("pinned", False)
+                    break
 
-    # 不重排：Pin 只翻转一个布尔值，文件顺序保持「最近使用」不变，置顶由前端视图变换负责。
-    # 这样 pin / unpin 是完全可逆的，不会像重排那样丢掉条目的新旧信息。
-
-    RememberStrings.save_stored_strings(file_path, stored_entries)
+            # 不重排：Pin 只翻转一个布尔值，文件顺序保持「最近使用」不变，置顶由前端视图变换负责。
+            # 这样 pin / unpin 是完全可逆的，不会像重排那样丢掉条目的新旧信息。
+            RememberStrings.save_stored_strings(file_path, stored_entries)
+    except (OSError, ValueError) as e:
+        logger.error(f"[RememberStrings] Toggle pin error ({store_file}): {e}")
+        return web.json_response({"error": str(e)}, status=500)
 
     return web.json_response({"entries": stored_entries})
 
@@ -214,17 +238,19 @@ async def delete_entry_api(request):
     content = json_data.get("content")
     store_file = json_data.get("store_file")
 
-    file_path, stored_entries = RememberStrings.read_stored_strings(store_file)
+    try:
+        with _history_lock:
+            file_path, stored_entries = RememberStrings.read_stored_strings(store_file)
 
-    # 过滤掉匹配的内容
-    initial_count = len(stored_entries)
-    stored_entries = [entry for entry in stored_entries if entry["content"] != content]
+            # 过滤掉匹配的内容
+            initial_count = len(stored_entries)
+            stored_entries = [entry for entry in stored_entries if entry["content"] != content]
 
-    # 只有在确实删除了内容时才写入文件
-    if len(stored_entries) < initial_count:
-        try:
-            RememberStrings.save_stored_strings(file_path, stored_entries)
-        except OSError as e:
-            logger.error(f"[RememberStrings] Delete save error: {e}")
+            # 只有在确实删除了内容时才写入文件；保存失败返回 500，前端弹窗，不再显示一个没存下来的删除
+            if len(stored_entries) < initial_count:
+                RememberStrings.save_stored_strings(file_path, stored_entries)
+    except (OSError, ValueError) as e:
+        logger.error(f"[RememberStrings] Delete error ({store_file}): {e}")
+        return web.json_response({"error": str(e)}, status=500)
 
     return web.json_response({"entries": stored_entries})
