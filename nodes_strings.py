@@ -71,7 +71,11 @@ class RememberStrings:
                 # 读不出来时不写：当成空列表保存会把整份历史覆盖掉，留着原文件还能手工修复。
                 logger.error(f"[RememberStrings] Read error, history not updated ({store_file}): {e}")
                 return
+            before = list(stored_entries)
             final_entries = RememberStrings.push_entry(stored_entries, string, max_entries)
+            # 同一个字符串连续运行时列表不变，跳过写入（每次写都要 fsync，入队时还在服务器线程上）
+            if final_entries == before:
+                return
             try:
                 RememberStrings.save_stored_strings(file_path, final_entries)
             except OSError as e:
