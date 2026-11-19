@@ -787,6 +787,20 @@ function runKeybinding(e, allCommands) {
     return true;
 }
 
+// With the GPU brush, drawEnd reads the stroke back into maskCanvas/rgbCanvas asynchronously (mapAsync) and
+// hides the layer being drawn (opacity '0') until that readback and the history save are done.
+function isStrokeCommitting() {
+    const store = getMaskEditorStore();
+    return store?.maskCanvas?.style.opacity === '0' || store?.rgbCanvas?.style.opacity === '0';
+}
+
+async function waitForStrokeCommit(timeoutMs = 1000) {
+    const deadline = performance.now() + timeoutMs;
+    while (isStrokeCommitting() && performance.now() < deadline) {
+        await new Promise(requestAnimationFrame);
+    }
+}
+
 async function onMaskEditorKeydown(e) {
     if (!ComfyApp.maskeditor_is_opended()) return;
 
@@ -909,6 +923,13 @@ async function onMaskEditorKeydown(e) {
         // Enter executes Fast Forward cycle if enabled and mask is not empty
         if (!editorState.fastForwardModeOn) return;
         if (editorState.cycleInProgress) return;
+
+        if (isStrokeCommitting()) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            await waitForStrokeCommit();
+            if (editorState.cycleInProgress) return;
+        }
 
         if (!isMaskNonEmpty()) {
             getToastStore()?.add?.({
