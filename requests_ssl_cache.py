@@ -8,7 +8,7 @@ event loop thread; lora-companion; Manager) pay it every time.
 This restores the 2.32.2-2.32.4 behaviour: for verify=True (default certifi bundle, no
 REQUESTS_CA_BUNDLE / custom path) the pool gets one shared context loaded once, and cert_verify
 stops handing urllib3 the bundle path to reload. verify=False, custom CA paths and adapters that
-bring their own ssl_context are left alone.
+bring their own ssl_context are left alone, and so are client-cert (mTLS) requests.
 
 Kill switch: create ComfyUI/user/requests_ssl_cache.disable and restart.
 """
@@ -42,9 +42,11 @@ def _install():
   ctx = create_urllib3_context()
   ctx.load_verify_locations(extract_zipped_paths(adapters.DEFAULT_CA_BUNDLE_PATH))
 
-  def request_context(request, verify, client_cert, poolmanager):
-    host_params, pool_kwargs = orig_ctx_fn(request, verify, client_cert, poolmanager)
-    if (verify is True and host_params.get("scheme") == "https"
+  def request_context(request, verify, client_cert, poolmanager, *args, **kwargs):
+    host_params, pool_kwargs = orig_ctx_fn(request, verify, client_cert, poolmanager, *args, **kwargs)
+    # A client cert is loaded into the context urllib3 is given (load_cert_chain), so sharing
+    # ctx would present it to every later host: those pools keep requests' per-connection context.
+    if (verify is True and client_cert is None and host_params.get("scheme") == "https"
         and not getattr(poolmanager, "connection_pool_kw", {}).get("ssl_context")):
       pool_kwargs["ssl_context"] = ctx
     return host_params, pool_kwargs
