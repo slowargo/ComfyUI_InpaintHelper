@@ -23,6 +23,9 @@ ComfyUI_InpaintHelper is a ComfyUI extension that provides utility nodes for enh
 - **`nodes_util.py`**: Float switch/selector, triggers, history clearing, SSIM comparison
 - **`nodes_folder_clean.py`**: `FolderCleaner` — rule-based cleanup of input/output (`pattern [keep][root]`,
   keep newest N, clipspace saves grouped by timestamp) plus its preview/run routes
+- **`requests_ssl_cache.py`**: requests >= 2.32.5 reparses certifi's cacert.pem (0.6-0.7s under OpenSSL 3.0) on every
+  new HTTPS connection; this patches `requests.adapters` so verify=True pools share one preloaded SSLContext (custom
+  CA paths / verify=False untouched). Logs `[requests-ssl-cache]`; kill switch `user/requests_ssl_cache.disable`
 - **`nodes_preset.py`**: Declaration of the Widget Preset node; all of its logic lives in `js/widgetPreset.js`
 - **`js/slowargo.js`**: Main frontend extension for node UI enhancements, keyboard shortcuts, and general ComfyUI integration
 - **`js/widgetPreset.js`**: Widget Preset frontend (regex-selected widget snapshots, apply, highlight). Imported by
