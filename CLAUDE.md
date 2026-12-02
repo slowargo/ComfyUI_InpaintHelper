@@ -30,6 +30,11 @@ ComfyUI_InpaintHelper is a ComfyUI extension that provides utility nodes for enh
 - **`js/slowargo.js`**: Main frontend extension for node UI enhancements, keyboard shortcuts, and general ComfyUI integration
 - **`js/widgetPreset.js`**: Widget Preset frontend (regex-selected widget snapshots, apply, highlight). Imported by
   `slowargo.js`; design in `reports/WIDGET_PRESET_NODE_DESIGN.md`
+- **`js/livePreview.js`**: Floating live preview docked under the Run toolbar (below the queue progress overlay when
+  shown). Listens only to `b_preview_with_metadata` (plain `b_preview` duplicates it and carries foreign packets),
+  decodes frames onto a canvas (no object URLs), titles from a `api.queuePrompt` wrapper's `_meta`. Settings
+  `Slowargo.LivePreview.Enabled` / `.AutoCollapse` (collapse on a canvas click/drag only when idle); layout in
+  localStorage `slowargo.livePreview.layout`. Self-registers its own extension, not imported by `slowargo.js`
 - **`js/maskEditorTurbo.js`**: Mask editor integration module with Fast Forward Mode and clipspace reload features
 - **Node Categories**: All nodes are categorized under "Slowargo" in ComfyUI
 
