@@ -219,12 +219,16 @@ const setCollapsed = (collapsed) => {
 
 const updateVisibility = () => {
     if (!root) return;
+    const wasHidden = root.hidden;
     root.hidden = !getSetting(SETTING_ENABLED, true) || !state.hasFrame;
-    if (!root.hidden) {
-        applyLayout();
-        drawLatest();
-    }
+    if (root.hidden) return;
+    // Reopening shows the last frame rather than the collapsed bar
+    if (wasHidden && state.collapsed) setCollapsed(false);
+    applyLayout();
+    drawLatest();
 };
+
+const setEnabled = (enabled) => app.extensionManager.setting.set(SETTING_ENABLED, enabled);
 
 // ---- events ----
 
@@ -279,12 +283,14 @@ const onStatus = (event) => {
     }
 };
 
-// Auto-collapse: any click outside the window (canvas, workflow tabs, panels...) while nothing is running
-const onDocumentPointerDown = (event) => {
+// Auto-collapse: any click outside the window (canvas, workflow tabs, panels...) or key press while nothing is running
+const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta"]);
+
+const onDocumentInput = (event) => {
+    if (event.type === "keydown" && MODIFIER_KEYS.has(event.key)) return;
     if (!root || root.hidden || state.collapsed) return;
     if (!getSetting(SETTING_AUTO_COLLAPSE, true)) return;
     if (!state.idle || state.activePromptId) return;
-    // Capture phase runs before the window's own stopPropagation, so check the target here
     if (root.contains(event.target)) return;
     setCollapsed(true);
 };
@@ -352,7 +358,8 @@ const buildDom = () => {
         state.userCollapsed = collapsed && !state.idle;
         setCollapsed(collapsed);
     });
-    header.append(titleEl, resetBtn, collapseBtn);
+    const closeBtn = makeButton("✕", "Close (reopen from the canvas right-click menu)", () => setEnabled(false));
+    header.append(titleEl, resetBtn, collapseBtn, closeBtn);
 
     const body = document.createElement("div");
     body.className = "slowargo-live-preview__body";
@@ -443,7 +450,8 @@ const setup = () => {
         api.addEventListener(type, onExecutionEnd);
     }
     api.addEventListener("status", onStatus);
-    document.addEventListener("pointerdown", onDocumentPointerDown, true);
+    document.addEventListener("pointerdown", onDocumentInput, true);
+    document.addEventListener("keydown", onDocumentInput, true);
     document.addEventListener("visibilitychange", () => {
         if (!document.hidden) drawLatest();
     });
@@ -469,10 +477,15 @@ app.registerExtension({
         {
             id: SETTING_AUTO_COLLAPSE,
             category: ["Slowargo", "Live Preview", "AutoCollapse"],
-            name: "Collapse the live preview on a click outside it once nothing is running",
+            name: "Collapse the live preview on a click outside it or a key press once nothing is running",
             type: "boolean",
             defaultValue: true,
         },
     ],
     setup,
+    getCanvasMenuItems() {
+        const enabled = getSetting(SETTING_ENABLED, true);
+        const content = enabled ? "Hide Live Preview" : "Show Live Preview";
+        return [null, { content, callback: () => setEnabled(!enabled) }];
+    },
 });
