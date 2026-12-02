@@ -83,7 +83,7 @@ const containerChain = (displayId, classType) => {
         for (let i = 0; i < parts.length; i++) {
             const node = graph?.getNodeById?.(parts[i]) ?? graph?.getNodeById?.(Number(parts[i]));
             if (!node) return "";
-            if (i === parts.length - 1) return classType && node.type !== classType ? "" : names.join(" ▸ ");
+            if (i === parts.length - 1) return node.type === classType ? names.join(" ▸ ") : "";
             names.push(node.title || node.type);
             graph = node.subgraph;
         }
@@ -258,7 +258,6 @@ const onProgress = (event) => {
 };
 
 const onExecutionStart = (event) => {
-    if (state.idle) state.userCollapsed = false; // a new run session, not the next prompt of a batch
     state.idle = false;
     state.activePromptId = event.detail?.prompt_id ?? null;
     state.progress.clear();
@@ -268,18 +267,25 @@ const onExecutionEnd = () => {
     state.activePromptId = null;
 };
 
+// status is the source of truth for the end of a run session: it still arrives after a dropped socket or a server
+// restart that loses execution_success. queue_remaining counts the running prompt, so 0 means nothing runs.
 const onStatus = (event) => {
     const remaining = event.detail?.exec_info?.queue_remaining;
-    if (typeof remaining === "number") state.idle = remaining === 0 && !state.activePromptId;
+    if (typeof remaining !== "number") return;
+    state.idle = remaining === 0;
+    if (state.idle) {
+        state.activePromptId = null;
+        state.userCollapsed = false;
+    }
 };
 
-// Auto-collapse: only a click or drag on the graph canvas while nothing is running
+// Auto-collapse: any click outside the window (canvas, workflow tabs, panels...) while nothing is running
 const onDocumentPointerDown = (event) => {
     if (!root || root.hidden || state.collapsed) return;
     if (!getSetting(SETTING_AUTO_COLLAPSE, true)) return;
     if (!state.idle || state.activePromptId) return;
-    const canvasEl = app.canvasEl ?? app.canvas?.canvas;
-    if (!canvasEl || event.target !== canvasEl) return;
+    // Capture phase runs before the window's own stopPropagation, so check the target here
+    if (root.contains(event.target)) return;
     setCollapsed(true);
 };
 
@@ -395,13 +401,15 @@ const buildDom = () => {
     header.addEventListener("pointerup", endDrag);
     header.addEventListener("pointercancel", endDrag);
 
-    // Keep wheel and pointer input off the graph canvas and its document-level handlers
-    for (const type of ["wheel", "pointerdown", "mousedown", "contextmenu", "dblclick"]) {
+    // Keep wheel and menus off the graph; pointerdown still bubbles so "click outside" handlers close menus
+    for (const type of ["wheel", "contextmenu", "dblclick"]) {
         root.addEventListener(type, (e) => e.stopPropagation());
     }
 
-    // Persist the size the user drags with the CSS resize handle
+    // Persist the size the user drags with the CSS resize handle. A resize undocks first: docked, the right edge is
+    // pinned to the toolbar and the bottom-right grip could only shrink the window.
     let lastSize = `${state.layout.width}x${state.layout.height}`;
+    let saveTimer = 0;
     new ResizeObserver(() => {
         if (root.hidden || state.collapsed) return;
         const width = Math.round(root.offsetWidth);
@@ -409,10 +417,14 @@ const buildDom = () => {
         const size = `${width}x${height}`;
         if (size === lastSize || !width || !height) return;
         lastSize = size;
+        if (state.layout.snapped) {
+            const rect = root.getBoundingClientRect();
+            Object.assign(state.layout, { snapped: false, left: rect.left, top: rect.top });
+        }
         state.layout.width = width;
         state.layout.height = height;
-        saveLayout();
-        if (state.layout.snapped) applyLayout();
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(saveLayout, 300);
     }).observe(root);
 
     document.body.append(root);
@@ -457,7 +469,7 @@ app.registerExtension({
         {
             id: SETTING_AUTO_COLLAPSE,
             category: ["Slowargo", "Live Preview", "AutoCollapse"],
-            name: "Collapse the live preview on a canvas click or drag once nothing is running",
+            name: "Collapse the live preview on a click outside it once nothing is running",
             type: "boolean",
             defaultValue: true,
         },
