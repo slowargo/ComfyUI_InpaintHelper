@@ -170,8 +170,10 @@ The extension uses a sophisticated file watching system in `get_recent_image_fil
 - `Ctrl+L` (in mask editor): Load most recent clipspace content (base, mask, paint layers)
 - `Shift` + drop an image onto LoadRecentImagePlusV1: upload it, then open the mask editor
 - `Enter` (in mask editor, with Fast Forward Mode enabled): Save mask → execute workflow → auto-refresh
-- Per-node (RefreshTriggerV1): context menu "Set Shortcut…" stores e.g. `ctrl+alt+r` in the node's `shortcut`
-  property; pressing it refreshes, adding Shift also opens the mask editor
+- Per-node (RefreshTriggerV1, RememberStrings): context menu "Set Shortcut…" stores e.g. `ctrl+alt+r` in the node's
+  `shortcut` property. RefreshTriggerV1: pressing it refreshes, adding Shift also opens the mask editor.
+  RememberStrings: opens View History (exact modifiers; one popup only, selected node first). Ignored in text inputs,
+  while the mask editor is open, and while the history popup is open (the search box types normally)
 
 ## API Endpoints
 

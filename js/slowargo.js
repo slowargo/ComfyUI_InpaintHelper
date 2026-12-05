@@ -44,9 +44,14 @@ const PIN_TO_TOP_KEY = "slowargo.stringHistory.pinToTop";
 // View History 的「截断长条目」视图开关，同样只影响显示
 const CLAMP_TEXT_KEY = "slowargo.stringHistory.clampText";
 
-// RefreshTriggerV1 shortcuts: one window listener for all nodes, so clones that never join a graph can't leak
+// Per-node shortcuts (RefreshTriggerV1, RememberStrings): one window listener for all nodes, so clones that never
+// join a graph can't leak. A node opts in with `node.shortcutAction = { run(e), shiftTolerant?, exclusive? }` and a
+// `shortcut` property. shiftTolerant: extra Shift still matches (RefreshTrigger uses it to open the mask editor);
+// exclusive: at most one such node fires per press (selected one first), for modal UI like the history popup.
 const SHORTCUT_MODS = ["ctrl", "alt", "shift", "meta"];
 let capturingNode = null;
+// True from the moment a history popup is requested until it closes; the listener then leaves every key alone
+let historyPopupActive = false;
 const shortcutKeyOf = (e) => /^(Key|Digit)./.test(e.code) ? e.code.slice(-1).toLowerCase()
     : e.key === " " ? "space" : (e.key ?? "").toLowerCase();
 const parseShortcut = (node) => {
@@ -75,16 +80,23 @@ window.addEventListener("keydown", (e) => {
         }
         return;
     }
-    if (e.repeat || editable) return;
+    // Registered before the mask editor's capture listener, so stopping here would starve its own keys
+    // While the history popup is up nothing is intercepted, so the search box types normally
+    if (e.repeat || editable || historyPopupActive || ComfyApp.maskeditor_is_opended?.()) return;
     const matched = (app.canvas?.graph?.nodes ?? []).filter(n => {
-        const sc = n.refreshFromTrigger && n.mode !== 2 && n.mode !== 4 && parseShortcut(n);
-        return sc && shortcutKeyOf(e) === sc.key && (e.shiftKey || !sc.mods.includes("shift"))
+        const act = n.shortcutAction;
+        const sc = act && n.mode !== 2 && n.mode !== 4 && parseShortcut(n);
+        return sc && shortcutKeyOf(e) === sc.key
+            && (act.shiftTolerant ? e.shiftKey || !sc.mods.includes("shift") : e.shiftKey === sc.mods.includes("shift"))
             && ["ctrl", "alt", "meta"].every(m => e[m + "Key"] === sc.mods.includes(m));
     });
     if (!matched.length) return;
+    const exclusive = matched.filter(n => n.shortcutAction.exclusive);
+    const firing = matched.filter(n => !n.shortcutAction.exclusive);
+    if (exclusive.length) firing.push(exclusive.find(n => app.canvas?.selected_nodes?.[n.id]) ?? exclusive[0]);
     e.preventDefault();
     e.stopImmediatePropagation();
-    for (const n of matched) n.refreshFromTrigger(e.shiftKey);
+    for (const n of firing) n.shortcutAction.run(e);
 }, true);
 // The menu item that starts capture fires on click, i.e. after its own pointerdown
 window.addEventListener("pointerdown", () => capturingNode && setCapturingNode(null), true);
@@ -1039,7 +1051,7 @@ app.registerExtension({
                 this.constructor.exposedActions = ["Refresh"];
 
                 // The module-level keydown listener finds nodes through these two
-                this.refreshFromTrigger = refreshFn;
+                this.shortcutAction = { shiftTolerant: true, run: (e) => refreshFn(e.shiftKey) };
                 this.updateShortcutLabel = () => {
                     const sc = parseShortcut(node);
                     const shown = sc && [...SHORTCUT_MODS.filter(m => sc.mods.includes(m)), sc.key]
@@ -1422,12 +1434,13 @@ app.registerExtension({
             const origOnNodeCreated = nodeType.prototype.onNodeCreated;
             nodeType.prototype.onNodeCreated = function () {
                 const result = origOnNodeCreated?.apply(this, arguments);
-                this.addWidget("button", "View History 📂", null, () => {
+                const node = this;
+                const historyBtn = this.addWidget("button", "View History 📂", null, () => {
                     this.showHistoryPopup();
                 });
 
-                // 弹出窗口逻辑
-                this.showHistoryPopup = async () => {
+                // 弹出窗口逻辑；historyPopupActive 由 showHistoryPopup 置位，失败路径与 popup.close 负责复位
+                const buildHistoryPopup = async () => {
                     const store_file = this.widgets.find(w => w.name === "store_file").value;
 
                     // 1. 请求后端获取数据
@@ -1442,6 +1455,7 @@ app.registerExtension({
                     } catch (error) {
                         console.error("[slowargo.js] Error fetching string history:", error);
                         alert("Error fetching history: " + error.message);
+                        historyPopupActive = false;
                         return;
                     }
                     // console.log("[slowargo.js] get_string_history", entries);
@@ -1676,6 +1690,7 @@ app.registerExtension({
                     popup.close = () => {
                         window.removeEventListener("keydown", handleEsc);
                         window.removeEventListener("click", handleClickOutside); // 移除点击外部监听
+                        historyPopupActive = false;
                         listContainer.innerHTML = ""; // Clear existing content
                         originalClose.apply(popup);
                     };
@@ -1689,7 +1704,54 @@ app.registerExtension({
                     // // 使 popup 容器可获焦，并将焦点移入，防止键盘事件被 canvas 拦截
                     // popup.element.tabIndex = -1;
                     // popup.element.focus();
-                }
+                };
+
+                // Shared by the button and the shortcut: one popup at a time (fixed element ids, modal)
+                this.showHistoryPopup = async () => {
+                    if (historyPopupActive) return;
+                    historyPopupActive = true;
+                    try {
+                        await buildHistoryPopup();
+                    } catch (error) {
+                        historyPopupActive = false;
+                        throw error;
+                    }
+                };
+
+                this.shortcutAction = { exclusive: true, run: () => node.showHistoryPopup() };
+                this.updateShortcutLabel = () => {
+                    const sc = parseShortcut(node);
+                    const shown = sc && [...SHORTCUT_MODS.filter(m => sc.mods.includes(m)), sc.key]
+                        .map(p => p[0].toUpperCase() + p.slice(1)).join("+");
+                    // undefined rather than "": Vue nodes render `label ?? name`
+                    historyBtn.label = capturingNode === node ? "Press keys (Esc / Del)"
+                        : shown ? `View History 📂 (${shown})` : undefined;
+                    app.graph?.setDirtyCanvas(true, true);
+                };
+                this.addProperty("shortcut", "", "string");
+
+                const origOnPropertyChanged = this.onPropertyChanged;
+                this.onPropertyChanged = function(name) {
+                    const changed = origOnPropertyChanged?.apply(this, arguments);
+                    if (name === "shortcut") node.updateShortcutLabel();
+                    return changed;
+                };
+                const origOnConfigure = this.onConfigure;
+                this.onConfigure = function() {
+                    const configured = origOnConfigure?.apply(this, arguments);
+                    node.updateShortcutLabel();
+                    return configured;
+                };
+                const origGetExtraMenuOptions = this.getExtraMenuOptions;
+                this.getExtraMenuOptions = (canvas, options) => {
+                    const extraOptions = origGetExtraMenuOptions?.call(this, canvas, options);
+                    const entries = [{ content: "Set Shortcut…", callback: () => setCapturingNode(node) }];
+                    if (parseShortcut(node)) {
+                        entries.push({ content: "Clear Shortcut", callback: () => node.setProperty("shortcut", "") });
+                    }
+                    return Array.isArray(extraOptions) ? [...extraOptions, ...entries] : entries;
+                };
+
                 return result;
             }
         } else if (nodeType?.comfyClass === "ClearHistoryNode") {
