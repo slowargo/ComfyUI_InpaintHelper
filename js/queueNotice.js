@@ -31,12 +31,19 @@ const applyOffset = () => {
 
 const wrapSetTimeout = () => {
     const original = window.setTimeout;
+    let logged = false;
     window.setTimeout = function (handler, delay, ...rest) {
         if (delay === FRONTEND_DURATION_MS && handler?.name === FRONTEND_CALLBACK_NAME) {
             const wanted = Number(getSetting(SETTING_DURATION, 1500));
-            if (wanted > 0 && wanted < FRONTEND_DURATION_MS) delay = wanted;
+            if (wanted > 0 && wanted < FRONTEND_DURATION_MS) {
+                delay = wanted;
+                if (!logged) {
+                    logged = true;
+                    console.log(`${LOG_PREFIX} banner dismiss shortened ${FRONTEND_DURATION_MS} -> ${wanted} ms`);
+                }
+            }
         }
-        return original.call(this, handler, delay, ...rest);
+        return original.apply(window, [handler, delay, ...rest]);
     };
 };
 
