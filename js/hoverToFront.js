@@ -117,7 +117,7 @@ app.registerExtension({
         {
             id: SETTING_SKIP_INACTIVE,
             category: ["Slowargo", "Hover To Front", "SkipMutedBypassed"],
-            name: "Do not bring muted or bypassed nodes to the front",
+            name: "Do not bring muted or bypassed nodes to the front or show their image popup",
             type: "boolean",
             defaultValue: true,
         },

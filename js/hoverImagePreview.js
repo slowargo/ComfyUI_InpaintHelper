@@ -118,6 +118,7 @@ const setup = () => {
             const skip = inactive && getSetting(SETTING_SKIP_INACTIVE, true);
             const [x, y] = canvas.convertEventToCanvasOffset(e);
             if (!node || skip || !previewWidgetAt(node, x, y)) return reset();
+            if (shownNode && shownNode !== node) hide();
             if (shownNode === node) return; // already showing; popup stays where it first appeared
             const moved = pendingNode && Math.hypot(e.clientX - startXY[0], e.clientY - startXY[1]);
             if (node === pendingNode && moved <= DWELL_SLOP_PX) return;
