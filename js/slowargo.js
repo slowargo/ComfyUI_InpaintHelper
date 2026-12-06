@@ -961,8 +961,7 @@ app.registerExtension({
                             imageWidget.callback.call(imageWidget);
                         }
 
-                        // Open mask editor after refreshing if forceOpenEditor is true, or when shift-clicking the refresh button
-                        if (forceOpenEditor || app.shiftDown) {
+                        if (forceOpenEditor) {
                             ComfyApp.clipspace_return_node = node;
                             ComfyApp.open_maskeditor?.();
                             ComfyApp.clipspace_return_node = null;
@@ -977,8 +976,9 @@ app.registerExtension({
                 node.refreshImageList = refreshFn;
 
                 // In the refresh button callback
-                const refreshBtn = this.addWidget("button", "refresh", "",  () => {
-                    refreshFn();
+                // Read Shift at click time: app.shiftDown is stale once the fetch returns
+                const refreshBtn = this.addWidget("button", "refresh", "", (value, canvas, n, pos, e) => {
+                    refreshFn(undefined, e?.shiftKey ?? app.shiftDown);
                 });
 
                 // Arrange widgets - move refresh button below watch_folders widget
@@ -1033,7 +1033,8 @@ app.registerExtension({
                     }
                 };
 
-                const refreshBtn = this.addWidget("button", "refresh", "", () => refreshFn());
+                const refreshBtn = this.addWidget("button", "refresh", "",
+                    (value, canvas, n, pos, e) => refreshFn(e?.shiftKey ?? app.shiftDown));
 
                 // Arrange widgets - move refresh button below watch_folders widget
                 if (refreshBtn) {
@@ -1057,7 +1058,7 @@ app.registerExtension({
                     const shown = sc && [...SHORTCUT_MODS.filter(m => sc.mods.includes(m)), sc.key]
                         .map(p => p[0].toUpperCase() + p.slice(1)).join("+");
                     // undefined rather than "": Vue nodes render `label ?? name`
-                    refreshBtn.label = capturingNode === node ? "Press keys… (Esc cancel, Backspace clear)"
+                    refreshBtn.label = capturingNode === node ? "Press keys (Esc / Del)"
                         : shown ? `refresh (${shown})` : undefined;
                     app.graph?.setDirtyCanvas(true, true);
                 };
