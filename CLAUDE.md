@@ -36,6 +36,11 @@ ComfyUI_InpaintHelper is a ComfyUI extension that provides utility nodes for enh
   `Slowargo.LivePreview.Enabled` / `.AutoCollapse` (collapse on any outside click or non-modifier key, only when
   idle); ✕ turns Enabled off, canvas menu "Show/Hide Live Preview" toggles it; layout in localStorage
   `slowargo.livePreview.layout`. Self-registers its own extension, not imported by `slowargo.js`
+- **`js/hoverToFront.js`**: Hovering the visible part of a partly covered node (legacy canvas only) brings it to the
+  front after a delay. Covered = a node later in `canvas.computeVisibleNodes()` (render/zIndex order, not `_nodes`)
+  overlaps its bounds. Reorder does not dirty the workflow (`graphEqual` compares nodes as a set). Settings
+  `Slowargo.HoverToFront.Enabled` / `.SkipMutedBypassed` (on) / `.DelayMs` (200; negative disables).
+  Self-registers its own extension
 - **`js/maskEditorTurbo.js`**: Mask editor integration module with Fast Forward Mode and clipspace reload features
 - **Node Categories**: All nodes are categorized under "Slowargo" in ComfyUI
 
