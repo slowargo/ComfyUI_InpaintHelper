@@ -1590,9 +1590,7 @@ app.registerExtension({
                             const text = $el("div", {
                                 textContent: item.content,
                                 className: `slowargo-history-text ${clamped ? "clamped" : ""}`,
-                                // 截断模式下统一挂 title（不逐条判断是否真被截），
-                                // 用原生 tooltip 兜底，避免只看前 5 行分不清两条记录
-                                title: clamped ? item.content : "",
+                                // 截断模式下的完整内容提示由 stringTooltip.js 接管（原生 title 延迟太长）
                                 onclick: () => {
                                     this.widgets.find(w => w.name === "string").value = item.content;
                                     popup.close(); // 选中后自动关闭

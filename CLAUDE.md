@@ -50,6 +50,10 @@ ComfyUI_InpaintHelper is a ComfyUI extension that provides utility nodes for enh
   position. The frontend hard-codes `setTimeout(dismissActiveNotification, 4000)`; a `window.setTimeout` wrapper
   matches that callback name + delay only. Settings `Slowargo.QueueNotice.DurationMs` (1500, 0 = unchanged) /
   `.OffsetX` / `.OffsetY` (px, CSS transform on `[data-testid="queue-notification-banner"]`). Self-registers
+- **`js/stringTooltip.js`**: Fast full-text tooltip (native `title` delay can't be changed). Targets: View History rows in
+  clamped mode (`.slowargo-history-text.clamped`) and the RememberStrings `string` textarea while its text scrolls
+  (skips muted/bypassed via `hoverToFront.js` helpers). Fixed DOM popup, `pointer-events: none`. Setting
+  `Slowargo.StringTooltip.DelayMs` (150; negative disables). Self-registers
 - **`js/maskEditorTurbo.js`**: Mask editor integration module with Fast Forward Mode and clipspace reload features
 - **Node Categories**: All nodes are categorized under "Slowargo" in ComfyUI
 
