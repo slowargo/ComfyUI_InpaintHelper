@@ -41,6 +41,16 @@ ComfyUI_InpaintHelper is a ComfyUI extension that provides utility nodes for enh
   overlaps its bounds. Reorder does not dirty the workflow (`graphEqual` compares nodes as a set). Settings
   `Slowargo.HoverToFront.Enabled` / `.SkipMutedBypassed` (on) / `.DelayMs` (200; negative disables).
   Self-registers its own extension
+- **`js/hoverToFront.js`**: Hovering the visible part of a partly covered node (legacy canvas only) brings it to the
+  front after a delay. Covered = a node later in `canvas.computeVisibleNodes()` (render/zIndex order, not `_nodes`)
+  overlaps its bounds. Reorder does not dirty the workflow (`graphEqual` compares nodes as a set). Settings
+  `Slowargo.HoverToFront.Enabled` / `.SkipMutedBypassed` (on) / `.DelayMs` (200; negative disables).
+  Self-registers its own extension
+- **`js/hoverImagePreview.js`**: Hovering a node's `ImagePreviewWidget` area pops a large fixed DOM image beside the
+  pointer (above everything, `pointer-events: none`). Image = `node.imgs[0].currentSrc`, same as Ctrl+X Open Image.
+  Reuses helpers exported from `hoverToFront.js` (incl. the muted/bypassed skip). Settings
+  `Slowargo.HoverImagePreview.Enabled` / `.DelayMs` (300, later than hover-to-front so the node is raised first;
+  negative disables) / `.MaxViewportPercent` (80)
 - **`js/maskEditorTurbo.js`**: Mask editor integration module with Fast Forward Mode and clipspace reload features
 - **Node Categories**: All nodes are categorized under "Slowargo" in ComfyUI
 

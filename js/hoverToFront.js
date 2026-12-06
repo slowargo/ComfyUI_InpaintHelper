@@ -6,12 +6,12 @@ import { app } from "../../scripts/app.js";
 const LOG_PREFIX = "[hover-to-front]";
 const SETTING_ENABLED = "Slowargo.HoverToFront.Enabled";
 const SETTING_DELAY = "Slowargo.HoverToFront.DelayMs";
-const SETTING_SKIP_INACTIVE = "Slowargo.HoverToFront.SkipMutedBypassed";
+export const SETTING_SKIP_INACTIVE = "Slowargo.HoverToFront.SkipMutedBypassed";
 const DEFAULT_DELAY_MS = 200;
-const MODE_NEVER = 2; // muted
-const MODE_BYPASS = 4;
+export const MODE_NEVER = 2; // muted
+export const MODE_BYPASS = 4;
 
-const getSetting = (id, fallback) => app.extensionManager?.setting?.get(id) ?? fallback;
+export const getSetting = (id, fallback) => app.extensionManager?.setting?.get(id) ?? fallback;
 
 const overlaps = (a, b) => a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
 
@@ -23,10 +23,10 @@ const DWELL_SLOP_PX = 4;
 
 // Mouse events over the canvas itself or over a DOM widget (textarea etc.) belong to the graph;
 // anything else (menus, sidebar, dialogs, toolbar) must not trigger a reorder.
-const isGraphTarget = (canvas, target) =>
+export const isGraphTarget = (canvas, target) =>
     target === canvas.canvas || !!target?.closest?.(".dom-widget, .comfy-multiline-input");
 
-const nodeUnderPointer = (canvas, e) => {
+export const nodeUnderPointer = (canvas, e) => {
     const [x, y] = canvas.convertEventToCanvasOffset(e);
     return canvas.graph?.getNodeOnPos(x, y) ?? null;
 };
@@ -48,7 +48,7 @@ const isCovered = (canvas, node) => {
     return covered;
 };
 
-const busy = (canvas) =>
+export const busy = (canvas) =>
     canvas.pointer?.isDown || canvas.dragging_canvas || canvas.node_dragged || canvas.resizing_node ||
     canvas.connecting_links?.length || canvas.dragging_rectangle || canvas.read_only;
 
