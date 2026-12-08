@@ -193,6 +193,10 @@ def remember_strings_on_prompt(json_data):
     return json_data
 
 
+# 热重载会重新执行本模块：先摘掉上一份同名钩子，避免每次重载多记一遍
+_handlers = PromptServer.instance.on_prompt_handlers
+_handlers[:] = [h for h in _handlers if (getattr(h, "__module__", None), getattr(h, "__qualname__", None))
+                != (__name__, remember_strings_on_prompt.__qualname__)]
 PromptServer.instance.add_on_prompt_handler(remember_strings_on_prompt)
 
 

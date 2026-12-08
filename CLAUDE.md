@@ -23,6 +23,9 @@ ComfyUI_InpaintHelper is a ComfyUI extension that provides utility nodes for enh
 - **`nodes_util.py`**: Float switch/selector, triggers, history clearing, SSIM comparison
 - **`nodes_folder_clean.py`**: `FolderCleaner` — rule-based cleanup of input/output (`pattern [keep][root]`,
   keep newest N, clipspace saves grouped by timestamp) plus its preview/run routes
+- **`wake_warmup.py`**: after S3 resume (sleep-loop gap > 60s) runs one tiny kernel on a private stream so the
+  WDDM VRAM restore (~12GB, freezes the screen 1-10s) happens at the lock screen, not on the next run. Logs
+  `[wake-warmup]`; kill switch `user/wake_warmup.disable`
 - **`requests_ssl_cache.py`**: requests >= 2.32.5 reparses certifi's cacert.pem (0.6-0.7s under OpenSSL 3.0) on every
   new HTTPS connection; this patches `requests.adapters` so verify=True pools share one preloaded SSLContext (custom
   CA paths / verify=False untouched). Logs `[requests-ssl-cache]`; kill switch `user/requests_ssl_cache.disable`
@@ -94,9 +97,17 @@ The extension integrates with ComfyUI through two main JavaScript modules:
 ### Testing Changes
 ```bash
 # No build process required - changes are loaded directly when ComfyUI reloads
-# Python: Restart ComfyUI server
+# Python: hot reloaded on save by custom_nodes/comfyui-slowargo_hot_reload (Slowargo is whitelisted);
+#         look for "[hot_reload] reloaded Slowargo" in the log. Restart only if that says "not reloaded".
 # JavaScript: Clear browser cache + reload page, or restart ComfyUI
 ```
+
+### Hot Reload Safety
+A hot reload re-executes every module. Module-level side effects must be idempotent: replace an
+`on_prompt` handler instead of appending another (`nodes_strings.py`), start a background thread only
+if no thread with its name is alive (`server_diag.py`, `wake_warmup.py`), mark monkey patches so a
+second install is skipped (`requests_ssl_cache.py`). In-memory state (locks, `_previews` tokens) is
+reset by a reload.
 
 ### Debugging
 - Python nodes: Check ComfyUI server logs for errors
@@ -202,6 +213,8 @@ The extension uses a sophisticated file watching system in `get_recent_image_fil
 - `/slowargo_api/delete_string_history`: Delete string from history
 - `/slowargo_api/folder_clean_preview`: FolderCleaner dry run; returns a token for the confirmed file list
 - `/slowargo_api/folder_clean_run`: FolderCleaner clean, limited to files in the preview token
+- `/slowargo_api/gc_census`, `/slowargo_api/gc_referrers?type=mod.Qual`: leak hunting (`server_diag.py`, which also logs
+  `[loop-diag]` event-loop stalls, `[gc-diag]` slow full gc and `[mem-diag]` RAM/VRAM every 50 prompts)
 
 ## Metadata Handling
 

@@ -39,6 +39,8 @@ from .nodes_preset import WidgetPreset
 from .nodes_clip_cache import SimpleCachedCLIPTextEncode
 from .nodes_sampling import InpaintX0DriftGuard
 from .nodes_folder_clean import FolderCleaner
+from . import server_diag  # server health logs: [loop-diag] [gc-diag] [mem-diag]
+from . import wake_warmup  # touch the GPU right after resume so the VRAM restore doesn't freeze the next run
 from . import requests_ssl_cache  # load the CA bundle once for all requests HTTPS connections (-0.7s each)
 
 
