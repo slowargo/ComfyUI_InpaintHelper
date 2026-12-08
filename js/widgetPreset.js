@@ -223,7 +223,7 @@ const describePreset = (item, targets) => {
     return capLines(lines).join("\n");
 };
 
-const withUndoTransaction = (app, fn) => {
+export const withUndoTransaction = (app, fn) => {
     // canvas.emit* is what the change tracker listens to; graph.beforeChange() alone records nothing
     app.canvas?.emitBeforeChange?.();
     try {
@@ -233,7 +233,8 @@ const withUndoTransaction = (app, fn) => {
     }
 };
 
-const askName = (app, title, defaultValue, event, onName) => {
+// Also used by slowargo.js (RememberStrings Mini Mode menu edits)
+export const askName = (app, title, defaultValue, event, onName) => {
     // The canvas prompt mounts next to LGraphCanvas.active_canvas, which stays unset until the canvas has seen
     // a pointer event, so fall back to the browser prompt then. A missing event (Vue node buttons pass none)
     // only affects where the dialog is placed.

@@ -3,7 +3,7 @@ import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import { $el } from "../../scripts/ui.js";
 import { initFastForwardMode, performMaskSave } from "./maskEditorTurbo.js";
-import { setupWidgetPreset } from "./widgetPreset.js";
+import { setupWidgetPreset, askName, withUndoTransaction } from "./widgetPreset.js";
 import {
     loadCSS, updateNodePreview, getComfyFilePathFromViewUrl, parseFilePath, getWorkflowStore, getToastStore,
 } from "./utils.js";
@@ -1815,15 +1815,89 @@ app.registerExtension({
                     if (replaceTargetWidget && typeof replaceTargetWidget.value !== "string") {
                         replaceTargetWidget.value = "";
                     }
+                    // 尺寸不动：保存的尺寸本来就是按当时的显示状态来的
+                    applyMiniMode(false);
                     node.updateShortcutLabel();
                     return configured;
                 };
+
+                // Mini Mode：隐藏 store_file / max_entries，改在右键菜单里编辑。只是 hidden，值照常序列化、
+                // 照常发给后端，控件位置不变。默认 Full（属性缺省），状态存在节点 properties 里跟工作流走。
+                const MINI_PROPERTY = "slowargoMiniMode";
+                const CONFIG_FIELDS = [
+                    { name: "store_file", label: "Store file" },
+                    { name: "max_entries", label: "Max entries" },
+                ];
+                const isMini = () => node.properties?.[MINI_PROPERTY] === true;
+                const applyMiniMode = (resize) => {
+                    const before = node.computeSize()[1];
+                    for (const { name } of CONFIG_FIELDS) {
+                        const w = node.widgets?.find(w => w.name === name);
+                        if (w) w.hidden = isMini();
+                    }
+                    // 只按控件高度差增减：文本框常被拉高，refit 到 computeSize 会把它缩回最小。
+                    // 折叠时所有控件都量不出高度，不调整（菜单在折叠时也不给开关）
+                    if (resize && !node.flags?.collapsed) {
+                        const after = node.computeSize()[1];
+                        node.setSize([node.size[0], Math.max(after, node.size[1] + after - before)]);
+                    }
+                    app.graph?.setDirtyCanvas(true, true);
+                };
+                const isLinked = (name) =>
+                    node.inputs?.some(i => (i.widget?.name ?? i.name) === name && i.link != null);
+                const editConfigField = ({ name, label }, event) => {
+                    const w = node.widgets?.find(w => w.name === name);
+                    if (!w) return;
+                    askName(app, label, String(w.value ?? ""), event, (text) => {
+                        let value = text;
+                        if (name === "max_entries") {
+                            value = Number(text);
+                            if (!Number.isInteger(value) || value < 1) {
+                                alert("Max entries must be a positive integer.");
+                                return;
+                            }
+                        } else if (!text) {
+                            return; // 空文件名没有意义，当作取消
+                        }
+                        if (value === w.value) return;
+                        withUndoTransaction(app, () => {
+                            w.value = value;
+                            w.callback?.(value, app.canvas, node);
+                        });
+                        app.graph?.setDirtyCanvas(true, true);
+                    });
+                };
+                const shorten = (s, n = 40) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
+
                 const origGetExtraMenuOptions = this.getExtraMenuOptions;
                 this.getExtraMenuOptions = (canvas, options) => {
                     const extraOptions = origGetExtraMenuOptions?.call(this, canvas, options);
                     const entries = [{ content: "Set Shortcut…", callback: () => setCapturingNode(node) }];
                     if (parseShortcut(node)) {
                         entries.push({ content: "Clear Shortcut", callback: () => node.setProperty("shortcut", "") });
+                    }
+                    // 折叠时量不出控件高度，切换后展开会卡在旧高度，干脆不给开关（同 FloatSelector）
+                    if (!node.flags?.collapsed) {
+                        entries.push({
+                            content: isMini() ? "Full Mode" : "Mini Mode",
+                            callback: () => {
+                                withUndoTransaction(app, () => {
+                                    node.properties[MINI_PROPERTY] = !isMini();
+                                    applyMiniMode(true);
+                                });
+                            },
+                        });
+                    }
+                    if (isMini()) {
+                        for (const field of CONFIG_FIELDS) {
+                            const value = shorten(String(node.widgets?.find(w => w.name === field.name)?.value ?? ""));
+                            entries.push(isLinked(field.name)
+                                ? { content: `${field.label}: (linked)`, disabled: true }
+                                : {
+                                    content: `${field.label}: ${value}…`,
+                                    callback: (_v, _opts, event) => editConfigField(field, event),
+                                });
+                        }
                     }
                     return Array.isArray(extraOptions) ? [...extraOptions, ...entries] : entries;
                 };

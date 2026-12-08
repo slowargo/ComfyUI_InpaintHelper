@@ -24,7 +24,9 @@ ComfyUI_InpaintHelper is a ComfyUI extension that provides utility nodes for enh
   hidden `replace_target` (last View History pick) / `temp` overwrites one `"temp": true` draft entry (shown 🧪, no
   `max_entries` slot; append or pin promotes it). Content stays unique since pin/delete match by content. The
   frontend `api.queuePrompt` wrapper in `slowargo.js` advances the replace target after each queue (also on 400,
-  since the hook runs before validation). Picking an entry or loading the workflow resets `mode` to append
+  since the hook runs before validation). Picking an entry or loading the workflow resets `mode` to append.
+  Context menu Mini Mode / Full Mode (node property `slowargoMiniMode`, default full) hides `store_file` /
+  `max_entries`; while mini they are edited from the same menu
 - **`nodes_util.py`**: Float switch/selector, triggers, history clearing, SSIM comparison
 - **`nodes_folder_clean.py`**: `FolderCleaner` — rule-based cleanup of input/output (`pattern [keep][root]`,
   keep newest N, clipspace saves grouped by timestamp) plus its preview/run routes
