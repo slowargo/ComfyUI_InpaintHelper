@@ -102,6 +102,54 @@ window.addEventListener("keydown", (e) => {
 window.addEventListener("pointerdown", () => capturingNode && setCapturingNode(null), true);
 window.addEventListener("blur", () => capturingNode && setCapturingNode(null));
 
+// RememberStrings replace 模式：后端入队钩子用发出去的 string 覆盖了 replace_target 那条，于是把节点的目标跟到
+// 新内容，"改、跑、再改、再跑"始终覆盖同一条。入队钩子在校验之前，校验失败（400）时也已经覆盖过，同样要跟；
+// 网络错误等没到达服务器的情况不动。按实际发出的 prompt 更新：静音/旁路的节点不在里面，连线的 string 不是字符串。
+const followReplaceTargets = (output) => {
+    try {
+        followReplaceTargetsUnsafe(output);
+    } catch (error) {
+        console.error("[slowargo.js] RememberStrings replace target update failed:", error);
+    }
+};
+const followReplaceTargetsUnsafe = (output) => {
+    for (const [id, item] of Object.entries(output ?? {})) {
+        const inputs = item?.inputs;
+        if (item?.class_type !== "RememberStrings" || inputs?.mode !== "replace") continue;
+        if (typeof inputs.string !== "string" || !inputs.string.trim()) continue;
+        // 子图里的节点 id 是 "12:5" 这样的路径
+        const parts = id.split(":");
+        let graph = app.rootGraph ?? app.graph;
+        let node = null;
+        for (const [i, part] of parts.entries()) {
+            node = graph?.getNodeById?.(part) ?? graph?.getNodeById?.(Number(part));
+            if (i < parts.length - 1) graph = node?.subgraph;
+        }
+        const targetWidget = node?.comfyClass === "RememberStrings"
+            && node.widgets?.find(w => w.name === "replace_target");
+        // 目标没变才跟：排除排队期间切了标签页或又从 History 选了别的条目
+        if (targetWidget && targetWidget.value === inputs.replace_target) {
+            targetWidget.value = inputs.string.trim();
+        }
+    }
+};
+(() => {
+    const original = api.queuePrompt;
+    if (typeof original !== "function" || original.__slowargoReplaceTarget) return;
+    const wrapped = async function (number, data, ...rest) {
+        try {
+            const result = await original.call(this, number, data, ...rest);
+            followReplaceTargets(data?.output);
+            return result;
+        } catch (error) {
+            if (error?.status === 400) followReplaceTargets(data?.output);
+            throw error;
+        }
+    };
+    wrapped.__slowargoReplaceTarget = true;
+    api.queuePrompt = wrapped;
+})();
+
 app.registerExtension({
     name: "slowargo.js.extension",
     async setup() {
@@ -1440,6 +1488,12 @@ app.registerExtension({
                     this.showHistoryPopup();
                 });
 
+                // mode = replace：replace_target 是 View History 最后选中的条目原文（隐藏），运行时后端用 string
+                // 覆盖它；入队后目标跟到新内容见 followReplaceTargets。mode = temp 只覆盖一条 🧪 草稿
+                const modeWidget = this.widgets.find(w => w.name === "mode");
+                const replaceTargetWidget = this.widgets.find(w => w.name === "replace_target");
+                if (replaceTargetWidget) replaceTargetWidget.hidden = true;
+
                 // 弹出窗口逻辑；historyPopupActive 由 showHistoryPopup 置位，失败路径与 popup.close 负责复位
                 const buildHistoryPopup = async () => {
                     const store_file = this.widgets.find(w => w.name === "store_file").value;
@@ -1593,9 +1647,21 @@ app.registerExtension({
                                 // 截断模式下的完整内容提示由 stringTooltip.js 接管（原生 title 延迟太长）
                                 onclick: () => {
                                     this.widgets.find(w => w.name === "string").value = item.content;
+                                    // 选中的这条成为 replace 的覆盖目标；每次换选都回到 append，防止误覆盖
+                                    if (replaceTargetWidget) replaceTargetWidget.value = item.content;
+                                    if (modeWidget) modeWidget.value = "append";
+                                    app.graph?.setDirtyCanvas(true, true);
                                     popup.close(); // 选中后自动关闭
                                 }
                             });
+
+                            // temp 模式的草稿：每次 temp 运行都会被覆盖，pin 它即转为正式条目
+                            const tempBadge = item.temp ? $el("span", {
+                                textContent: "🧪",
+                                className: "slowargo-history-temp-badge",
+                                title: "Temp draft: the next run in temp mode overwrites it.\n"
+                                    + "Pin it, or run it in append mode, to keep it."
+                            }) : null;
 
                             const pinBtn = $el("button", {
                                 textContent: item.pinned ? "📌" : "📍",
@@ -1643,6 +1709,7 @@ app.registerExtension({
                                 }
                             });
 
+                            if (tempBadge) row.appendChild(tempBadge);
                             row.appendChild(text);
                             row.appendChild(pinBtn);
                             row.appendChild(deleteBtn);
@@ -1738,6 +1805,12 @@ app.registerExtension({
                 const origOnConfigure = this.onConfigure;
                 this.onConfigure = function() {
                     const configured = origOnConfigure?.apply(this, arguments);
+                    // 加载（含刷新、切换标签页、撤销）后一律回到 append；目标保留，重新切到 replace 仍覆盖原来那条。
+                    // 旧工作流没有这两个控件，按位置会把 View History 按钮的 null 读进 mode，这里一并纠正。
+                    if (modeWidget) modeWidget.value = "append";
+                    if (replaceTargetWidget && typeof replaceTargetWidget.value !== "string") {
+                        replaceTargetWidget.value = "";
+                    }
                     node.updateShortcutLabel();
                     return configured;
                 };

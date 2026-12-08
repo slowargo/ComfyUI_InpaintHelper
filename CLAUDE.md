@@ -19,7 +19,12 @@ ComfyUI_InpaintHelper is a ComfyUI extension that provides utility nodes for enh
   every step. Depends only on torch.
 - **`nodes_image_io.py`**: Image loading, recent-file enumeration, and the preview refresh routes
 - **`nodes_save.py`**: Image saving, server-side file transfer, and the transfer route
-- **`nodes_strings.py`**: String memory and its history routes
+- **`nodes_strings.py`**: String memory and its history routes. Literal inputs are recorded by the `on_prompt` hook
+  (execution skips them; only linked strings record at execution). `mode`: `append` / `replace` overwrites the
+  hidden `replace_target` (last View History pick) / `temp` overwrites one `"temp": true` draft entry (shown 🧪, no
+  `max_entries` slot; append or pin promotes it). Content stays unique since pin/delete match by content. The
+  frontend `api.queuePrompt` wrapper in `slowargo.js` advances the replace target after each queue (also on 400,
+  since the hook runs before validation). Picking an entry or loading the workflow resets `mode` to append
 - **`nodes_util.py`**: Float switch/selector, triggers, history clearing, SSIM comparison
 - **`nodes_folder_clean.py`**: `FolderCleaner` — rule-based cleanup of input/output (`pattern [keep][root]`,
   keep newest N, clipspace saves grouped by timestamp) plus its preview/run routes

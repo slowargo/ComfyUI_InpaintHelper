@@ -135,6 +135,12 @@
     /* background: #454545; */
 /* } */
 
+/* temp 模式草稿标记 */
+.slowargo-history-temp-badge {
+    font-size: 12px;
+    cursor: help;
+}
+
 /* Pin button */
 /* opacity: item.pinned ? 1 : 0.3 的动态值在 JS 中通过 className "pinned" 控制 */
 /* 使用更高优先级的选择器覆盖 .comfy-modal button 的全局样式 */
