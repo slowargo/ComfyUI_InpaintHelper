@@ -1839,7 +1839,16 @@ app.registerExtension({
                     // 折叠时所有控件都量不出高度，不调整（菜单在折叠时也不给开关）
                     if (resize && !node.flags?.collapsed) {
                         const after = node.computeSize()[1];
-                        node.setSize([node.size[0], Math.max(after, node.size[1] + after - before)]);
+                        let height = Math.max(after, node.size[1] + after - before);
+                        // 开着对齐网格时，加载工作流会把尺寸向上取整到网格；高度差（48）不是网格的倍数，
+                        // 不对齐的话每轮 Mini → 加载 → Full 都会被向上取整一次，节点越切越高。
+                        // 四舍五入到网格后 400 → 350 → 400 可以原样往返。
+                        const grid = LiteGraph.alwaysSnapToGrid ? LiteGraph.CANVAS_GRID_SIZE : 0;
+                        if (grid > 0) {
+                            height = Math.round(height / grid) * grid;
+                            if (height < after) height = Math.ceil(after / grid) * grid;
+                        }
+                        node.setSize([node.size[0], height]);
                     }
                     app.graph?.setDirtyCanvas(true, true);
                 };
