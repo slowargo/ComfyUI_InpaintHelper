@@ -19,7 +19,9 @@ There is no standalone build step; ComfyUI loads this extension directly.
 
 Run/develop flow:
 1. Place repo under `ComfyUI/custom_nodes/ComfyUI_InpaintHelper`.
-2. Restart ComfyUI after backend changes.
+2. Backend changes are hot reloaded on save (comfyui-slowargo_hot_reload); check the log for
+   `[hot_reload] reloaded Slowargo`. Restart if it says "not reloaded", or for the code listed under
+   "Hot Reload Safety" in `CLAUDE.md`.
 3. Hard-refresh browser (or clear cache) after frontend changes.
 
 ## Coding Style & Naming Conventions
