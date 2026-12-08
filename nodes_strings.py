@@ -44,15 +44,21 @@ class RememberStrings:
                     "default": 10,
                     "tooltip": "Maximum number of entries to store."
                 }),
-                # 新控件只能加在末尾：控件值按位置序列化。mode 在前端选中历史条目、加载工作流时回到 append
+            },
+            # 新控件只能加在末尾（控件值按位置序列化），optional 的控件排在 required 之后。放 optional 是为了
+            # 之前保存的 API 格式 prompt、没刷新的旧页面不带这两个输入时仍能通过校验，按 append 运行。
+            # mode 在前端选中历史条目、加载工作流时回到 append
+            "optional": {
                 "mode": (cls.MODES, {
                     "default": "append",
                     "tooltip": ("append: add the string to history (or move it to the top).\n"
-                                "replace: overwrite the entry last picked from View History (keeps its pin).\n"
-                                "temp: for prompt tweaking. Overwrite a single \U0001f9ea draft entry instead of "
-                                "adding one per run; pin it or run it in append to keep it.\n"
-                                "Picking an entry from View History or reloading the workflow switches back to "
-                                "append."),
+                                "replace: overwrite the entry last picked from View History "
+                                "(keeps its pin).\n"
+                                "temp: for prompt tweaking. Overwrite a single \U0001f9ea draft "
+                                "entry instead of adding one per run; pin it or run it in append "
+                                "to keep it.\n"
+                                "Picking an entry from View History or reloading the workflow "
+                                "switches back to append."),
                 }),
                 # 前端隐藏；View History 选中时写入该条原文，replace 运行入队后更新为新内容
                 "replace_target": ("STRING", {
