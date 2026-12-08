@@ -1491,6 +1491,10 @@ app.registerExtension({
                 // mode = replace：replace_target 是 View History 最后选中的条目原文（隐藏），运行时后端用 string
                 // 覆盖它；入队后目标跟到新内容见 followReplaceTargets。mode = temp 只覆盖一条 🧪 草稿
                 const modeWidget = this.widgets.find(w => w.name === "mode");
+                // 非 append 模式加 emoji 醒目区分；只改显示，序列化和发给后端的仍是原值。
+                // 画布控件和 Vue 节点（WidgetSelect）都认 options.getOptionLabel，画布可能传 null
+                const MODE_LABELS = { replace: "🔁 replace", temp: "🧪 temp" };
+                if (modeWidget) modeWidget.options.getOptionLabel = (v) => MODE_LABELS[v] ?? v ?? "";
                 const replaceTargetWidget = this.widgets.find(w => w.name === "replace_target");
                 if (replaceTargetWidget) replaceTargetWidget.hidden = true;
 
