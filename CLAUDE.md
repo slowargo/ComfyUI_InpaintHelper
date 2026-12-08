@@ -107,7 +107,9 @@ A hot reload re-executes every module. Module-level side effects must be idempot
 `on_prompt` handler instead of appending another (`nodes_strings.py`), start a background thread only
 if no thread with its name is alive (`server_diag.py`, `wake_warmup.py`), mark monkey patches so a
 second install is skipped (`requests_ssl_cache.py`). In-memory state (locks, `_previews` tokens) is
-reset by a reload.
+reset by a reload. Because those guards keep the first copy alive, edits to code that only runs in it
+still need a restart even though the log says "reloaded": `server_diag.py` `_watchdog`/`_dump_stacks`/
+`_log_memory`/`_gc_cb`, `wake_warmup.py` `_loop`/`_warmup`, and all of `requests_ssl_cache.py`.
 
 ### Debugging
 - Python nodes: Check ComfyUI server logs for errors
